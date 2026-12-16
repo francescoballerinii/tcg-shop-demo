@@ -368,4 +368,34 @@
   $$('[data-mostra]').forEach(function (b) {
     b.addEventListener('click', function () { var i = document.getElementById(b.dataset.mostra); i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = i.type === 'password' ? 'Mostra' : 'Nascondi'; });
   });
+
+  /* ---------- App installabile (solo sul sito vero, serve HTTPS o localhost) ---------- */
+  if (!demo && 'serviceWorker' in navigator && window.isSecureContext) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js').catch(function () {}); });
+  }
+
+  /* ---------- Tema chiaro / scuro / automatico ---------- */
+  var radice = document.documentElement;
+  function segnaTema() {
+    var t = radice.dataset.tema || 'auto';
+    $$('[data-tema-scegli]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.temaScegli === t ? 'true' : 'false'); });
+  }
+  function coloreBarra() {
+    var t = radice.dataset.tema;
+    var scuro = t ? t === 'scuro' : (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    $$('meta[name=theme-color]').forEach(function (m) { m.removeAttribute('media'); m.content = scuro ? '#0f1117' : '#4f46e5'; });
+  }
+  $$('[data-tema-scegli]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var t = b.dataset.temaScegli;
+      if (t === 'auto') { delete radice.dataset.tema; } else { radice.dataset.tema = t; }
+      try { if (t === 'auto') { localStorage.removeItem('tema'); } else { localStorage.setItem('tema', t); } } catch (e) {}
+      segnaTema(); coloreBarra();
+    });
+  });
+  if (window.matchMedia) {
+    var mq = matchMedia('(prefers-color-scheme: dark)');
+    if (mq.addEventListener) { mq.addEventListener('change', coloreBarra); } else if (mq.addListener) { mq.addListener(coloreBarra); }
+  }
+  segnaTema();
 })();
