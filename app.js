@@ -763,10 +763,18 @@
         $$('[data-sconto]', lc).forEach(function (x) { x.classList.toggle('on', x.dataset.sconto === ''); });
         c('vuoto').hidden = true; c('scelto').hidden = false;
         calcolaL();
-        if (matchMedia('(max-width: 1100px)').matches) lc.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        // Su telefono la cassa sale dal basso sopra la lista, senza perdere il punto in cui eri.
+        if (matchMedia('(max-width: 720px)').matches) lc.classList.add('aperta');
+        else if (matchMedia('(max-width: 1100px)').matches) lc.scrollIntoView({ behavior: 'smooth', block: 'start' });
         c('vendi').focus({ preventScroll: true });
       });
     });
+    var chiudiCassa = function () {
+      lc.classList.remove('aperta');
+      if (attivo) { attivo.setAttribute('aria-pressed', 'false'); attivo.focus(); }
+    };
+    if (c('chiudi')) c('chiudi').addEventListener('click', chiudiCassa);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && lc.classList.contains('aperta')) chiudiCassa(); });
     $$('[data-sconto]', lc).forEach(function (b) {
       b.addEventListener('click', function () { c('sconto').value = b.dataset.sconto; $$('[data-sconto]', lc).forEach(function (x) { x.classList.toggle('on', x === b); }); calcolaL(); });
     });
