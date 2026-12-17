@@ -201,31 +201,68 @@
     this.render(iniziale);
   }
 
-  /* ---------- Modulo vendita ---------- */
+  /* ---------- Modulo vendita: più carte, canale, spedizione e riepilogo ---------- */
   var mv = $('[data-modulo-vendita]');
   if (mv) {
-    var hid = $('input[name=prodotto]', mv), prezzo = $('input[name=prezzo_unitario]', mv), qta = $('input[name=quantita]', mv), canale = $('select[name=canale]', mv);
-    var stima = $('[data-stima]', mv);
-    var perc = JSON.parse(($('#dati-percentuali') || {}).textContent || '{}');
-    var manuali = $('[data-commissioni-manuali]', mv), campoComm = $('input[name=commissioni]', mv);
-    var aggiornaStima = function () {
-      var suTikTok = canale.value === 'tiktok' || canale.value === 'tiktok_live';
-      if (manuali) manuali.hidden = suTikTok;
-      var p = numero(prezzo.value), q = parseInt(qta.value || '1', 10), pc = numero(perc[canale.value]) || 0;
-      var nomePc = String(pc).replace('.', ',') + '%';
-      if (campoComm) campoComm.placeholder = pc ? 'Automatiche (' + nomePc + ')' : 'Nessuna';
-      if (!stima) return;
-      if (isNaN(p) || !q) { stima.textContent = suTikTok ? 'Le commissioni TikTok le calcolo io.' : ''; return; }
-      var lordo = p * q, scritte = campoComm && !suTikTok ? numero(campoComm.value) : NaN;
-      var c = !isNaN(scritte) ? scritte : lordo * pc / 100;
-      stima.innerHTML = 'Incasso ' + euro(lordo) + (c ? ' · commissioni ' + (suTikTok ? 'TikTok ' : '') + (isNaN(scritte) ? 'circa ' + euro(c) + ' (' + nomePc + ')' : euro(c)) : '');
+    var dv = JSON.parse(document.getElementById('dati-vendita').textContent);
+    PRODOTTI = dv.prodotti; PRODOTTI.forEach(function (p) { p._n = normalizza(p.t + ' ' + p.sku); });
+    var contV = $('[data-righe]', mv);
+    var valoreRadio = function (nome) { var r = $('input[name=' + nome + ']:checked', mv); return r ? r.value : ''; };
+    var campo = function (nome) { return $('[name=' + nome + ']', mv); };
+    var importo = function (nome) { var x = numero((campo(nome) || {}).value); return isNaN(x) ? 0 : x; };
+    var costoDi = function (id) { var p = prodotti().filter(function (x) { return String(x.id) === String(id); })[0]; return p && p.costo !== '' && p.costo !== undefined ? numero(p.costo) : NaN; };
+    var ricalcolaV = function () {
+      var canaleV = valoreRadio('canale'), suTikTok = dv.tiktok.indexOf(canaleV) >= 0, spedisce = !suTikTok && valoreRadio('consegna') === 'spedizione';
+      $$('[data-solo-tiktok]', mv).forEach(function (el) { el.hidden = !suTikTok; });
+      $$('[data-no-tiktok]', mv).forEach(function (el) { el.hidden = suTikTok; });
+      $$('[data-solo-spedizione]', mv).forEach(function (el) { el.hidden = !spedisce; });
+      var merce = 0, costo = 0, costoNoto = true, righeOk = 0;
+      $$('.riga-o', contV).forEach(function (r) {
+        var q = parseInt($('.q input', r).value || '0', 10), p = numero($('.pr input', r).value), id = $('input[name=riga_prodotto]', r).value;
+        var t = q && !isNaN(p) ? q * p : NaN;
+        $('.tot', r).textContent = isNaN(t) ? '' : euro(t);
+        if (!isNaN(t) && id) { merce += t; righeOk++; var c = costoDi(id); if (isNaN(c)) costoNoto = false; else costo += c * q; }
+      });
+      var pc = numero(dv.percentuali[canaleV]) || 0;
+      var scritte = suTikTok ? NaN : numero(campo('commissioni_manuali').value);
+      var comm = !isNaN(scritte) ? scritte : merce * pc / 100;
+      var spIn = spedisce ? importo('spedizione_incassata') : 0, spOut = spedisce ? importo('spedizione_pagata') : 0, altre = suTikTok ? 0 : importo('altre_spese');
+      var netto = merce + spIn - comm - spOut - altre;
+      campo('commissioni_manuali').placeholder = pc ? 'Automatiche: ' + String(pc).replace('.', ',') + '%' : 'Nessuna';
+      $('[data-t=merce]', mv).textContent = righeOk ? euro(merce) : '—';
+      $('[data-t=comm-et]', mv).textContent = '− Commissioni' + (isNaN(scritte) && pc ? ' (circa ' + String(pc).replace('.', ',') + '%)' : '');
+      $('[data-t=comm]', mv).textContent = righeOk ? euro(comm) : '—';
+      [['sped-in', spIn], ['sped-out', spOut], ['altre', altre]].forEach(function (x) { $('[data-r=' + x[0] + ']', mv).hidden = !x[1]; $('[data-t=' + x[0] + ']', mv).textContent = euro(x[1]); });
+      $('[data-t=netto]', mv).textContent = righeOk ? euro(netto) : '—';
+      $('[data-t=costo]', mv).textContent = righeOk && costoNoto ? euro(costo) : (righeOk ? 'non noto per tutte' : '—');
+      var mg = $('[data-t=margine]', mv);
+      mg.textContent = righeOk && costoNoto ? euro(netto - costo) : '—';
+      mg.className = righeOk && costoNoto ? (netto - costo >= 0 ? 'pos' : 'neg') : '';
     };
-    new Picker($('[data-picker]', mv), {
-      valore: hid.value,
-      onScelta: function (p) { hid.value = p ? p.id : ''; if (p && p.prezzo && !prezzo.value) prezzo.value = String(p.prezzo).replace('.', ','); aggiornaStima(); if (p) prezzo.focus(); }
-    });
-    [prezzo, qta, canale, campoComm].forEach(function (x) { if (x) { x.addEventListener('input', aggiornaStima); x.addEventListener('change', aggiornaStima); } });
-    aggiornaStima();
+    var aggiungiV = function (r) {
+      var d = document.createElement('div');
+      d.className = 'riga-o';
+      d.innerHTML = '<div class="scelto-wrap"></div><input type="hidden" name="riga_prodotto">' +
+        '<div class="q"><input class="input" name="riga_quantita" inputmode="numeric" placeholder="Pezzi" aria-label="Pezzi" value="' + esc(r ? r.q : 1) + '"></div>' +
+        '<div class="pr con-unita"><input class="input" name="riga_prezzo" inputmode="decimal" placeholder="Prezzo" aria-label="Prezzo a pezzo" value="' + esc(r && r.prezzo ? String(r.prezzo).replace(/\.0+$/, '').replace('.', ',') : '') + '"><span class="u">€</span></div>' +
+        '<div class="tot"></div><button type="button" class="btn icona piatto rimuovi" aria-label="Togli riga">' + icona('cestino') + '</button>';
+      contV.appendChild(d);
+      var h = $('input[name=riga_prodotto]', d), pr = $('.pr input', d);
+      h.value = r ? r.id : '';
+      if (r && !prodotti().some(function (p) { return String(p.id) === String(r.id); })) prodotti().push({ id: r.id, t: r.t, sku: '', qta: 0, _n: normalizza(r.t) });
+      new Picker($('.scelto-wrap', d), {
+        valore: r ? r.id : null, crea: mv.dataset.crea, placeholder: 'Cerca la carta o il prodotto…',
+        onScelta: function (p) { h.value = p ? p.id : ''; if (p && p.prezzo && !pr.value) pr.value = String(p.prezzo).replace(/\.0+$/, '').replace('.', ','); ricalcolaV(); if (p) pr.focus(); }
+      });
+      $('.rimuovi', d).addEventListener('click', function () { d.remove(); if (!$('.riga-o', contV)) aggiungiV(); ricalcolaV(); });
+      $$('input', d).forEach(function (i) { i.addEventListener('input', ricalcolaV); });
+      ricalcolaV();
+      return d;
+    };
+    (dv.righe.length ? dv.righe : [null]).forEach(aggiungiV);
+    $('[data-aggiungi-riga]', mv).addEventListener('click', function () { aggiungiV(); });
+    $$('input, select', mv).forEach(function (i) { i.addEventListener('input', ricalcolaV); i.addEventListener('change', ricalcolaV); });
+    ricalcolaV();
   }
 
   /* ---------- Modulo ordine: righe dinamiche e totali ---------- */
