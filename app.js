@@ -374,6 +374,27 @@
     aggN();
   }
 
+  /* ---------- Modulo prodotto: campi in base al tipo ---------- */
+  var modProd = $('[data-modulo-prodotto]');
+  if (modProd) {
+    var segnaposto = { singola: 'Es. Pikachu, Charizard ex', sigillato: 'Es. Booster box 151, Booster bundle Prismatic', lotto: 'Es. Lotto 50 carte Pokémon giapponesi' };
+    var ente = modProd.querySelector('[name=gradazione_ente]');
+    var aggiornaTipo = function () {
+      var t = (modProd.querySelector('[name=tipo]:checked') || {}).value || 'singola';
+      modProd.querySelectorAll('[data-solo]').forEach(function (el) {
+        el.hidden = el.getAttribute('data-solo').split(' ').indexOf(t) < 0;
+      });
+      var voto = modProd.querySelector('[data-campo=gradazione_voto]');
+      if (voto && ente) voto.hidden = !ente.value;
+      var nome = modProd.querySelector('[name=nome]');
+      if (nome) nome.placeholder = segnaposto[t];
+    };
+    modProd.addEventListener('change', function (e) {
+      if (e.target.name === 'tipo' || e.target.name === 'gradazione_ente') aggiornaTipo();
+    });
+    aggiornaTipo();
+  }
+
   /* ---------- Ricerca nel catalogo Cardmarket ---------- */
   var cm = $('[data-cardmarket]');
   if (cm && $('input[type=search]', cm)) {
