@@ -82,6 +82,9 @@
     });
   }
 
+  /* ---------- Grafici larghi su telefono: si parte dai dati più recenti ---------- */
+  $$('.tw > .chart').forEach(function (c) { var tw = c.parentNode; if (tw.scrollWidth > tw.clientWidth) tw.scrollLeft = tw.scrollWidth; });
+
   /* ---------- Avvisi che spariscono da soli ---------- */
   $$('.avviso.success').forEach(function (a) { setTimeout(function () { a.style.transition = 'opacity .4s'; a.style.opacity = '0'; setTimeout(function () { a.remove(); }, 400); }, 7000); });
 
