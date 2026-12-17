@@ -63,13 +63,51 @@
     }
   });
 
-  /* Conferme e demo sui moduli */
+  /* Finestra «motivo» per annulli e prezzi sotto il minimo */
+  function chiediMotivo(titolo, cb) {
+    var d = document.createElement('dialog');
+    d.className = 'dialogo';
+    d.innerHTML = '<form method="dialog"><h2>' + esc(titolo) + '</h2><label class="etichetta" for="motivo-dlg">Motivo <span class="muted small">(obbligatorio)</span></label>' +
+      '<input class="input" id="motivo-dlg" maxlength="200" autocomplete="off" required><div class="azioni-dlg"><button class="btn piatto" value="no">Indietro</button><button class="btn primario" value="ok">Conferma</button></div></form>';
+    document.body.appendChild(d);
+    var inp = $('input', d);
+    d.addEventListener('close', function () { var v = inp.value.trim(); var ok = d.returnValue === 'ok' && v; d.remove(); if (ok) cb(v); });
+    $('form', d).addEventListener('submit', function (e) { if (e.submitter && e.submitter.value === 'ok' && !inp.value.trim()) { e.preventDefault(); inp.focus(); } });
+    d.showModal(); inp.focus();
+  }
+  window.chiediMotivo = chiediMotivo;
+
+  /* Conferme, doppio invio e demo sui moduli */
+  var inviando = false;
   document.addEventListener('submit', function (e) {
     var f = e.target;
+    if (f.method === 'dialog') return;
+    if (f.dataset.motivo !== undefined && f.elements.motivo && !f.elements.motivo.value) {
+      e.preventDefault();
+      if (demo) { toast(MSG_DEMO); return; }
+      chiediMotivo(f.dataset.motivo, function (v) { f.elements.motivo.value = v; f.requestSubmit ? f.requestSubmit() : f.submit(); });
+      return;
+    }
     if (f.dataset.conferma && !window.confirm(f.dataset.conferma)) { e.preventDefault(); return; }
     if (demo && f.getAttribute('role') !== 'search') { e.preventDefault(); toast(MSG_DEMO); return; }
-    var b = f.querySelector('button[type=submit], button:not([type])');
-    if (b && !f.dataset.nonBloccare) setTimeout(function () { b.disabled = true; }, 0);
+    if (f.dataset.inviato) { e.preventDefault(); return; }  // secondo clic mentre il primo è in viaggio
+    if (!f.dataset.nonBloccare && f.method.toLowerCase() === 'post') {
+      f.dataset.inviato = '1'; inviando = true;
+      var b = e.submitter || f.querySelector('button[type=submit], button:not([type])');
+      setTimeout(function () { $$('button', f).forEach(function (x) { if (!x.type || x.type === 'submit') x.disabled = true; }); if (b) b.setAttribute('aria-busy', 'true'); }, 0);
+    }
+  });
+  // Tornando indietro con la cache del browser i pulsanti devono tornare attivi.
+  window.addEventListener('pageshow', function () { inviando = false; $$('form[data-inviato]').forEach(function (f) { delete f.dataset.inviato; $$('button[aria-busy]', f).forEach(function (b) { b.removeAttribute('aria-busy'); }); $$('button', f).forEach(function (b) { b.disabled = false; }); }); });
+  // Chiedi conferma all'uscita solo se il modulo è stato davvero modificato.
+  $$('form[data-sporco]').forEach(function (f) {
+    var iniziale = null;
+    var stato = function () { return new URLSearchParams(new FormData(f)).toString(); };
+    setTimeout(function () { iniziale = stato(); }, 0);
+    window.addEventListener('beforeunload', function (e) {
+      if (inviando || demo || iniziale === null || stato() === iniziale) return;
+      e.preventDefault(); e.returnValue = '';
+    });
   });
   // Nella demo la ricerca in alto filtra la lista dei prodotti statica.
   if (demo) {
@@ -88,26 +126,54 @@
   /* ---------- Avvisi che spariscono da soli ---------- */
   $$('.avviso.success').forEach(function (a) { setTimeout(function () { a.style.transition = 'opacity .4s'; a.style.opacity = '0'; setTimeout(function () { a.remove(); }, 400); }, 7000); });
 
-  /* ---------- Lista prodotti: filtri istantanei ---------- */
+  /* ---------- Lista prodotti: filtri istantanei, ordinamento, stato nell'indirizzo ---------- */
   var lista = $('[data-lista-prodotti]');
   if (lista) {
+    var contenitore = $('.lista-p', lista);
     var elementi = $$('[data-p]', lista);
+    var originale = elementi.slice();
     var testo = $('[data-filtro-testo]');
     var selGioco = $('[data-filtro-gioco]');
     var selLingua = $('[data-filtro-lingua]');
     var chips = $$('[data-filtro]');
     var conta = $('[data-conta]');
+    var azzera = $('[data-azzera]');
     var vuoto = $('[data-vuoto]');
-    var filtro = 'attivi';
-    var q0 = new URLSearchParams(location.search).get('q');
-    if (q0 && testo) testo.value = q0;
-    if (q0) filtro = 'tutti';
-    var f0 = new URLSearchParams(location.search).get('filtro');
-    if (f0) filtro = f0;
+    var par = new URLSearchParams(location.search);
+    var filtro = par.get('filtro') || (par.get('q') ? 'tutti' : 'attivi');
+    var ord = par.get('ord') || '';   // es. "prezzo" (crescente) o "-prezzo" (decrescente)
+    if (par.get('q') && testo) testo.value = par.get('q');
+    if (par.get('gioco') && selGioco) selGioco.value = par.get('gioco');
+    if (par.get('lingua') && selLingua) selLingua.value = par.get('lingua');
+    var valore = function (el, k) {
+      var v = el.dataset[k];
+      if (k === 'nome') return v || '';
+      return v === '' || v === undefined ? NaN : parseFloat(String(v).replace(',', '.'));
+    };
+    var ordina = function () {
+      if (!contenitore) return;
+      var k = ord.replace('-', ''), giu = ord.charAt(0) === '-';
+      var arr = originale.slice();
+      if (k) arr.sort(function (a, b) {
+        var x = valore(a, k), y = valore(b, k);
+        if (k !== 'nome') {   // i valori mancanti vanno sempre in fondo
+          if (isNaN(x) && isNaN(y)) return 0;
+          if (isNaN(x)) return 1;
+          if (isNaN(y)) return -1;
+          return giu ? y - x : x - y;
+        }
+        return giu ? y.localeCompare(x, 'it') : x.localeCompare(y, 'it');
+      });
+      arr.forEach(function (el) { contenitore.appendChild(el); });
+      $$('[data-ordina]', lista).forEach(function (b) {
+        var mia = b.dataset.ordina === k;
+        b.parentNode.setAttribute('aria-sort', mia ? (giu ? 'descending' : 'ascending') : 'none');
+      });
+    };
     var applica = function () {
       var parole = normalizza(testo ? testo.value : '').split(/\s+/).filter(Boolean);
       var g = selGioco ? selGioco.value : '', l = selLingua ? selLingua.value : '';
-      var visti = {};
+      var n = 0;
       elementi.forEach(function (el) {
         var d = el.dataset, ok = true;
         if (filtro !== 'tutti' && (d.stati || '').split(' ').indexOf(filtro) < 0) ok = false;
@@ -115,26 +181,51 @@
         if (ok && l && d.lingua !== l) ok = false;
         if (ok && parole.length) { var t = d.testo; ok = parole.every(function (p) { return t.indexOf(p) >= 0; }); }
         el.hidden = !ok;
-        if (ok) visti[d.p] = 1;
+        if (ok) n++;
       });
-      var n = Object.keys(visti).length;
-      if (conta) conta.textContent = n === 1 ? '1 prodotto' : n + ' prodotti';
+      if (conta) conta.textContent = (n === 1 ? '1 prodotto' : n + ' prodotti') + ' di ' + elementi.length;
       if (vuoto) vuoto.hidden = n > 0;
-      chips.forEach(function (c) { c.classList.toggle('on', c.dataset.filtro === filtro); });
-      if (history.replaceState && testo) {
+      var sporco = filtro !== 'attivi' || g || l || (testo && testo.value) || ord;
+      if (azzera) azzera.hidden = !sporco;
+      chips.forEach(function (c) {
+        var on = c.dataset.filtro === filtro;
+        c.classList.toggle('on', on);
+        c.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      if (history.replaceState) {   // i filtri restano se torni indietro dalla scheda prodotto
         var u = new URL(location.href);
-        if (testo.value) u.searchParams.set('q', testo.value); else u.searchParams.delete('q');
+        [['q', testo && testo.value], ['filtro', filtro !== 'attivi' && filtro], ['gioco', g], ['lingua', l], ['ord', ord]].forEach(function (kv) {
+          if (kv[1]) u.searchParams.set(kv[0], kv[1]); else u.searchParams.delete(kv[0]);
+        });
         history.replaceState(null, '', u);
       }
     };
     chips.forEach(function (c) { c.addEventListener('click', function () { filtro = c.dataset.filtro; applica(); }); });
     [testo, selGioco, selLingua].forEach(function (x) { if (x) x.addEventListener('input', applica); });
+    $$('[data-ordina]', lista).forEach(function (b) {
+      b.addEventListener('click', function () {
+        // Primo clic: nome A→Z, numeri dal più alto. Secondo: al contrario. Terzo: ordine iniziale.
+        var k = b.dataset.ordina;
+        var primo = k === 'nome' ? k : '-' + k;
+        var secondo = k === 'nome' ? '-' + k : k;
+        ord = ord === primo ? secondo : (ord === secondo ? '' : primo);
+        ordina(); applica();
+      });
+    });
+    if (azzera) azzera.addEventListener('click', function () {
+      filtro = 'attivi'; ord = '';
+      if (testo) testo.value = '';
+      if (selGioco) selGioco.value = '';
+      if (selLingua) selLingua.value = '';
+      ordina(); applica();
+      if (testo) testo.focus();
+    });
     var glob = $('[data-cerca-globale]');
     if (glob && testo) {
       glob.value = '';
       glob.closest('form').addEventListener('submit', function (e) { e.preventDefault(); testo.value = glob.value; filtro = 'tutti'; applica(); testo.focus(); });
     }
-    applica();
+    ordina(); applica();
   }
 
   /* ---------- Impostazioni: una sezione alla volta, quella aperta si illumina ---------- */
@@ -169,9 +260,11 @@
   }
 
   /* ---------- Schede (tab) generiche ---------- */
-  $$('[data-tabs]').forEach(function (gruppo) {
+  // Solo i filtri a chip (data-tabs="id-lista"); le schede accessibili role=tablist hanno il loro codice.
+  $$('[data-tabs]:not([role=tablist])').forEach(function (gruppo) {
     var cont = document.getElementById(gruppo.dataset.tabs);
     var bottoni = $$('[data-tab]', gruppo);
+    if (!cont || !bottoni.length) return;
     var vai = function (nome) {
       bottoni.forEach(function (b) { b.classList.toggle('on', b.dataset.tab === nome); });
       var visti = 0;
@@ -251,6 +344,28 @@
       $$('[data-no-tiktok]', mv).forEach(function (el) { el.hidden = suTikTok; });
       $$('[data-solo-spedizione]', mv).forEach(function (el) { el.hidden = !spedisce; });
       var merce = 0, costo = 0, costoNoto = true, righeOk = 0;
+      // Stock: le righe con lo stesso prodotto si sommano (2 + 3 dello stesso SKU = 5).
+      var chiesti = {};
+      $$('.riga-o', contV).forEach(function (r) {
+        var id = $('input[name=riga_prodotto]', r).value, q = parseInt($('.q input', r).value || '0', 10);
+        if (id && q > 0) chiesti[id] = (chiesti[id] || 0) + q;
+      });
+      var problemi = [];
+      $$('.riga-o', contV).forEach(function (r) {
+        var id = $('input[name=riga_prodotto]', r).value, d = $('[data-disp]', r), qi = $('.q input', r);
+        var p = id ? prodotti().filter(function (x) { return String(x.id) === String(id); })[0] : null;
+        if (!p) { d.textContent = ''; d.className = 'disp'; qi.removeAttribute('aria-invalid'); return; }
+        var disp = Math.max(0, (p.qta || 0) + ((dv.gia || {})[id] || 0)), tot = chiesti[id] || 0, troppi = tot > disp;
+        d.textContent = (troppi ? 'Solo ' + disp + ' disponibil' + (disp === 1 ? 'e' : 'i') : disp + ' disponibil' + (disp === 1 ? 'e' : 'i')) +
+          (troppi && tot !== parseInt(qi.value || '0', 10) ? ' (' + tot + ' su più righe)' : '');
+        d.className = 'disp' + (troppi ? ' neg' : '');
+        if (troppi) { qi.setAttribute('aria-invalid', 'true'); if (problemi.indexOf(p.t) < 0) problemi.push(p.t + ': chiedi ' + tot + ', disponibili ' + disp); }
+        else qi.removeAttribute('aria-invalid');
+      });
+      var eb = $('[data-errore-stock]', mv);
+      eb.hidden = !problemi.length;
+      eb.textContent = problemi.length ? 'Non ci sono abbastanza pezzi. ' + problemi.join(' · ') + '. Correggi le quantità o il conteggio del magazzino.' : '';
+      $$('.barra-salva button', mv).forEach(function (b) { b.disabled = problemi.length > 0; });
       $$('.riga-o', contV).forEach(function (r) {
         var q = parseInt($('.q input', r).value || '0', 10), p = numero($('.pr input', r).value), id = $('input[name=riga_prodotto]', r).value;
         var t = q && !isNaN(p) ? q * p : NaN;
@@ -277,7 +392,7 @@
       var d = document.createElement('div');
       d.className = 'riga-o';
       d.innerHTML = '<div class="scelto-wrap"></div><input type="hidden" name="riga_prodotto">' +
-        '<div class="q"><input class="input" name="riga_quantita" inputmode="numeric" placeholder="Pezzi" aria-label="Pezzi" value="' + esc(r ? r.q : 1) + '"></div>' +
+        '<div class="q"><input class="input" name="riga_quantita" inputmode="numeric" placeholder="Pezzi" aria-label="Pezzi" value="' + esc(r ? r.q : 1) + '"><small class="disp" data-disp aria-live="polite"></small></div>' +
         '<div class="pr con-unita"><input class="input" name="riga_prezzo" inputmode="decimal" placeholder="Prezzo" aria-label="Prezzo a pezzo" value="' + esc(r && r.prezzo ? String(r.prezzo).replace(/\.0+$/, '').replace('.', ',') : '') + '"><span class="u">€</span></div>' +
         '<div class="tot"></div><button type="button" class="btn icona piatto rimuovi" aria-label="Togli riga">' + icona('cestino') + '</button>';
       contV.appendChild(d);
@@ -293,6 +408,12 @@
       ricalcolaV();
       return d;
     };
+    if (!dv.righe.length) {
+      // «Vendi» dalla scheda prodotto: nella demo statica la pagina non sa leggere la query, lo fa qui.
+      var pid = new URLSearchParams(location.search).get('prodotto');
+      var pp = pid ? prodotti().filter(function (x) { return String(x.id) === pid; })[0] : null;
+      if (pp) dv.righe = [{ id: pp.id, t: pp.t, q: 1, prezzo: pp.prezzo }];
+    }
     (dv.righe.length ? dv.righe : [null]).forEach(aggiungiV);
     $('[data-aggiungi-riga]', mv).addEventListener('click', function () { aggiungiV(); });
     $$('input, select', mv).forEach(function (i) { i.addEventListener('input', ricalcolaV); i.addEventListener('change', ricalcolaV); });
@@ -454,12 +575,84 @@
   var mp = $('[data-prezzi-blocco]');
   if (mp && $('[data-scelte]', mp)) {
     var tutte = $('[data-tutte]', mp), caselle = $$('input[name=scegli]', mp), cnt = $('[data-scelte]', mp), btn = $('[data-applica]', mp);
-    var agg = function () { var n = caselle.filter(function (c) { return c.checked; }).length; cnt.textContent = n === 1 ? '1 prezzo scelto' : n + ' prezzi scelti'; btn.disabled = !n; if (tutte) tutte.checked = n === caselle.length; };
+    var comm = numero(mp.dataset.comm) || 0, fisso = numero(mp.dataset.fisso) || 0;
+    // Una riga: controlla il prezzo scritto (formato italiano), il minimo e calcola delta e margine.
+    var controllaRiga = function (tr) {
+      var inp = $('.prezzo-input', tr), mot = $('.motivo-input', tr), avv = $('.avviso-riga', tr), c = $('input[name=scegli]', tr);
+      var v = numero(inp.value), min = numero(tr.dataset.minimo), att = numero(tr.dataset.attuale), costo = numero(tr.dataset.costo);
+      var err = '', sotto = false;
+      // Campo vuoto: nessun errore finché la riga non è spuntata (es. «tieni», senza proposta).
+      if (inp.value.trim() === '') { if (c.checked) err = 'Scrivi il nuovo prezzo (es. 12,90)'; }
+      else if (isNaN(v) || v <= 0) err = 'Prezzo non valido (es. 12,90)';
+      else if (!isNaN(min) && v < min) { sotto = true; if (c.checked && !mot.value.trim()) err = 'Sotto il minimo di ' + euro(min) + ': scrivi il motivo'; }
+      mot.hidden = !sotto;
+      avv.textContent = err || (sotto ? 'Sotto il minimo di ' + euro(min) : '');
+      avv.className = 'avviso-riga' + (err ? ' neg' : sotto ? ' warn' : '');
+      inp.setAttribute('aria-invalid', err && c.checked ? 'true' : 'false');
+      var d = $('[data-delta]', tr), m = $('[data-margine]', tr);
+      d.textContent = !isNaN(v) && !isNaN(att) ? (v - att > 0 ? '+' : v - att < 0 ? '−' : '') + euro(Math.abs(v - att)) : '—';
+      var netto = v * (1 - comm / 100) - fisso;
+      m.textContent = !isNaN(v) && v > 0 && !isNaN(costo) ? String(((netto - costo) / v * 100).toFixed(1)).replace('.', ',') + '%' : '—';
+      m.className = 'n mono' + (!isNaN(v) && !isNaN(costo) && netto - costo < 0 ? ' neg' : '');
+      return { err: c.checked ? err : '', scelto: c.checked, sotto: sotto, v: v, att: att, nome: tr.dataset.nome };
+    };
+    var righeP = $$('[data-riga-prezzo]', mp);
+    var agg = function () {
+      var st = righeP.map(controllaRiga), scelti = st.filter(function (x) { return x.scelto; }), errati = st.filter(function (x) { return x.err; });
+      var n = scelti.length;
+      cnt.textContent = !n ? 'Nessun prezzo scelto' : (n === 1 ? '1 prezzo scelto' : n + ' prezzi scelti') + (errati.length ? ' · ' + errati.length + ' da correggere' : '');
+      cnt.className = 'sx' + (errati.length ? ' neg' : '');
+      btn.disabled = !n || errati.length > 0;
+      if (tutte) tutte.checked = n === caselle.length;
+      return scelti;
+    };
     if (tutte) tutte.addEventListener('change', function () { caselle.forEach(function (c) { c.checked = tutte.checked; }); agg(); });
     caselle.forEach(function (c) { c.addEventListener('change', agg); });
-    $$('.prezzo-input', mp).forEach(function (i) { i.addEventListener('input', function () { var c = $('input[name=scegli][value="' + i.dataset.pk + '"]', mp); if (c) { c.checked = true; agg(); } }); });
+    $$('.prezzo-input', mp).forEach(function (i) { i.addEventListener('input', function () { var c = $('input[name=scegli][value="' + i.dataset.pk + '"]', mp); if (c && !c.checked) c.checked = true; agg(); }); });
+    $$('.motivo-input', mp).forEach(function (i) { i.addEventListener('input', agg); });
+    // Anteprima prima di applicare in blocco.
+    var dlg = $('[data-anteprima]'), confermato = false;
+    mp.addEventListener('submit', function (e) {
+      if (confermato || !dlg || demo) return;
+      e.preventDefault();
+      var scelti = agg();
+      if (btn.disabled) return;
+      $('[data-righe-anteprima]', dlg).innerHTML = scelti.map(function (x) {
+        return '<tr><td>' + esc(x.nome) + (x.sotto ? ' <span class="badge b-bad">sotto minimo</span>' : '') + '</td><td class="n mono">' + euro(x.att) + '</td><td class="n mono">' + euro(x.v) + '</td><td class="n mono">' + (x.v - x.att > 0 ? '+' : x.v - x.att < 0 ? '−' : '') + euro(Math.abs(x.v - x.att)) + '</td></tr>';
+      }).join('');
+      $('[data-nota-anteprima]', dlg).textContent = scelti.length + (scelti.length === 1 ? ' prezzo' : ' prezzi') + ' da cambiare. Resta tutto scritto nel registro.';
+      dlg.showModal();
+    });
+    if (dlg) dlg.addEventListener('close', function () { if (dlg.returnValue === 'ok') { confermato = true; mp.dataset.inviato = ''; btn.disabled = true; mp.submit(); } });
     agg();
   }
+
+  /* Modulo prodotto: avviso se il prezzo scende sotto il minimo */
+  var cm = $('[data-minimo][data-prezzo-campo]');
+  if (cm) {
+    var pin = document.getElementById(cm.dataset.prezzoCampo), minP = numero(cm.dataset.minimo), avm = $('[data-avviso-minimo]', cm);
+    var chk = function () { var v = numero(pin.value), sotto = !isNaN(v) && v < minP; avm.textContent = sotto ? 'Sotto il minimo di ' + euro(minP) + ': scrivi il motivo per salvarlo.' : 'Serve solo se metti un prezzo più basso del minimo.'; avm.className = 'aiuto' + (sotto ? ' neg' : ''); };
+    if (pin) { pin.addEventListener('input', chk); chk(); }
+  }
+
+  /* ---------- Schede (tab) accessibili, con #hash ---------- */
+  $$('[data-tabs]').forEach(function (tl) {
+    var tabs = $$('[role=tab]', tl);
+    var mostra = function (t, fuoco) {
+      tabs.forEach(function (x) { var on = x === t; x.setAttribute('aria-selected', on); x.tabIndex = on ? 0 : -1; var p = document.getElementById(x.getAttribute('aria-controls')); if (p) p.hidden = !on; });
+      if (fuoco) t.focus();
+      if (history.replaceState) history.replaceState(null, '', '#' + t.getAttribute('aria-controls'));
+    };
+    tabs.forEach(function (t, i) {
+      t.addEventListener('click', function () { mostra(t); });
+      t.addEventListener('keydown', function (e) {
+        var k = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (k) { e.preventDefault(); mostra(tabs[(i + k + tabs.length) % tabs.length], true); }
+      });
+    });
+    var h = location.hash.slice(1), dalHash = tabs.filter(function (t) { return t.getAttribute('aria-controls') === h; })[0];
+    if (dalHash) mostra(dalHash);
+  });
 
   /* ---------- Controllo merce: contatori ---------- */
   $$('.contatore').forEach(function (c) {
@@ -517,7 +710,7 @@
   function coloreBarra() {
     var t = radice.dataset.tema;
     var scuro = t ? t === 'scuro' : (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-    $$('meta[name=theme-color]').forEach(function (m) { m.removeAttribute('media'); m.content = scuro ? '#0e0d12' : '#f3f2ee'; });
+    $$('meta[name=theme-color]').forEach(function (m) { m.removeAttribute('media'); m.content = scuro ? '#171715' : '#F2EFE8'; });
   }
   $$('[data-tema-scegli]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -531,5 +724,85 @@
     var mq = matchMedia('(prefers-color-scheme: dark)');
     if (mq.addEventListener) { mq.addEventListener('change', coloreBarra); } else if (mq.addListener) { mq.addListener(coloreBarra); }
   }
+
+  /* ---------- Live: tocca il prodotto, sconto, vendi ---------- */
+  var lc = $('[data-live-cassa]');
+  if (lc) {
+    var c = function (n) { return $('[data-c="' + n + '"]', lc); };
+    var commL = numero(lc.dataset.comm) || 0, fissoL = numero(lc.dataset.fisso) || 0, attivo = null;
+    var calcolaL = function () {
+      if (!attivo) return;
+      var base = numero(c('prezzo').value), q = parseInt(c('q').value || '0', 10), sc = c('sconto').value.trim(), fin = base, err = '';
+      if (sc) {
+        if (/%$/.test(sc)) { var pc = numero(sc.slice(0, -1)); fin = !isNaN(pc) && pc >= 0 && pc < 100 ? Math.round(base * (100 - pc)) / 100 : NaN; }
+        else { var e = numero(sc); fin = !isNaN(e) && e >= 0 && e < base ? Math.round((base - e) * 100) / 100 : NaN; }
+      }
+      var d = attivo.dataset, disp = parseInt(d.disp, 10), min = numero(d.minimo), costo = numero(d.costo);
+      if (isNaN(base) || base <= 0) err = 'Prezzo non valido.';
+      else if (isNaN(fin)) err = 'Sconto non valido: usa 10% oppure 2,50.';
+      else if (!(q >= 1)) err = 'Quantità non valida.';
+      else if (q > disp) err = 'Solo ' + disp + ' disponibil' + (disp === 1 ? 'e' : 'i') + '.';
+      var sotto = !err && !isNaN(min) && fin < min;
+      c('motivo-campo').hidden = !sotto;
+      if (sotto && !c('motivo').value.trim()) err = 'Sotto il minimo di ' + euro(min) + ': scrivi il motivo o riduci lo sconto.';
+      c('totale').textContent = isNaN(fin) || !(q >= 1) ? '—' : euro(fin * q);
+      var netto = fin * (1 - commL / 100) - fissoL;
+      c('margine').textContent = !isNaN(fin) && !isNaN(costo) && fin > 0 ? euro((netto - costo) * q) + ' · ' + String(((netto - costo) / fin * 100).toFixed(1)).replace('.', ',') + '%' : '—';
+      c('errore').hidden = !err; c('errore').textContent = err;
+      c('vendi').disabled = !!err;
+      c('vendi').textContent = err ? 'Vendi' : 'Vendi a ' + euro(fin * q);
+    };
+    $$('[data-live-p]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        $$('[data-live-p]').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+        attivo = b;
+        c('prodotto').value = b.dataset.liveP; c('nome').textContent = b.dataset.nome;
+        c('info').textContent = b.dataset.disp + ' disponibili' + (b.dataset.minimo ? ' · minimo ' + euro(numero(b.dataset.minimo)) : '');
+        c('prezzo').value = b.dataset.prezzo ? String(numero(b.dataset.prezzo).toFixed(2)).replace('.', ',') : '';
+        c('q').value = 1; c('sconto').value = ''; c('motivo').value = '';
+        $$('[data-sconto]', lc).forEach(function (x) { x.classList.toggle('on', x.dataset.sconto === ''); });
+        c('vuoto').hidden = true; c('scelto').hidden = false;
+        calcolaL();
+        if (matchMedia('(max-width: 1100px)').matches) lc.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        c('vendi').focus({ preventScroll: true });
+      });
+    });
+    $$('[data-sconto]', lc).forEach(function (b) {
+      b.addEventListener('click', function () { c('sconto').value = b.dataset.sconto; $$('[data-sconto]', lc).forEach(function (x) { x.classList.toggle('on', x === b); }); calcolaL(); });
+    });
+    ['prezzo', 'q', 'sconto', 'motivo'].forEach(function (n) { c(n).addEventListener('input', calcolaL); });
+    var lf = $('[data-live-filtro]');
+    if (lf) lf.addEventListener('input', function () { var t = normalizza(lf.value); $$('[data-live-p]').forEach(function (b) { b.hidden = !!t && normalizza(b.dataset.testo).indexOf(t) < 0; }); });
+  }
+
+  /* ---------- Spedizioni su telefono: schede al posto delle colonne ---------- */
+  var kb = $('[data-schede]');
+  if (kb) {
+    var bott = $$('.tab-sped [role=tab]'), cols = $$('.colonna', kb);
+    var vai = function (i) { bott.forEach(function (b, j) { b.setAttribute('aria-selected', i === j); b.tabIndex = i === j ? 0 : -1; }); cols.forEach(function (col, j) { col.classList.toggle('attiva', i === j); }); };
+    bott.forEach(function (b, i) {
+      b.addEventListener('click', function () { vai(i); });
+      b.addEventListener('keydown', function (e) {
+        var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (!d) return;
+        e.preventDefault();
+        var j = (i + d + bott.length) % bott.length; vai(j); bott[j].focus();
+      });
+    });
+    vai(0);
+  }
+
   segnaTema();
+  /* ---------- Analisi: periodo e canale si applicano subito ---------- */
+  $$('form.periodo').forEach(function (f) {
+    var date = $('.date-custom', f);
+    $$('[data-invia]', f).forEach(function (el) {
+      el.addEventListener('change', function () {
+        var custom = f.elements.periodo && f.elements.periodo.value === 'custom';
+        if (date) date.hidden = !custom;
+        if (custom && el.name === 'periodo') { var d = $('input[type=date]', date); if (d) d.focus(); return; }
+        if (typeof f.requestSubmit === 'function') f.requestSubmit(); else f.submit();
+      });
+    });
+  });
 })();
