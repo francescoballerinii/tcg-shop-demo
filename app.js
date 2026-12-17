@@ -206,19 +206,22 @@
   if (mv) {
     var hid = $('input[name=prodotto]', mv), prezzo = $('input[name=prezzo_unitario]', mv), qta = $('input[name=quantita]', mv), canale = $('select[name=canale]', mv);
     var stima = $('[data-stima]', mv);
-    var comm = +mv.dataset.commissione || 0;
+    var comm = numero(mv.dataset.commissione) || 0, commLive = numero(mv.dataset.commissioneLive) || comm;
+    var manuali = $('[data-commissioni-manuali]', mv);
     var aggiornaStima = function () {
+      var suTikTok = canale.value === 'tiktok' || canale.value === 'tiktok_live';
+      if (manuali) manuali.hidden = suTikTok;
       var p = numero(prezzo.value), q = parseInt(qta.value || '1', 10);
       if (!stima) return;
-      if (isNaN(p) || !q) { stima.textContent = ''; return; }
-      var lordo = p * q, c = canale.value === 'tiktok' ? lordo * comm / 100 : 0;
-      stima.innerHTML = 'Incasso ' + euro(lordo) + (c ? ' · commissioni TikTok circa ' + euro(c) : '');
+      if (isNaN(p) || !q) { stima.textContent = suTikTok ? 'Le commissioni TikTok le calcolo io.' : ''; return; }
+      var lordo = p * q, perc = canale.value === 'tiktok_live' ? commLive : comm, c = suTikTok ? lordo * perc / 100 : 0;
+      stima.innerHTML = 'Incasso ' + euro(lordo) + (c ? ' · commissioni TikTok circa ' + euro(c) + ' (' + String(perc).replace('.', ',') + '%)' : '');
     };
     new Picker($('[data-picker]', mv), {
       valore: hid.value,
       onScelta: function (p) { hid.value = p ? p.id : ''; if (p && p.prezzo && !prezzo.value) prezzo.value = String(p.prezzo).replace('.', ','); aggiornaStima(); if (p) prezzo.focus(); }
     });
-    [prezzo, qta, canale].forEach(function (x) { x.addEventListener('input', aggiornaStima); });
+    [prezzo, qta, canale].forEach(function (x) { x.addEventListener('input', aggiornaStima); x.addEventListener('change', aggiornaStima); });
     aggiornaStima();
   }
 
@@ -373,6 +376,16 @@
   if (!demo && 'serviceWorker' in navigator && window.isSecureContext) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js').catch(function () {}); });
   }
+
+  /* ---------- Testi da copiare con un tocco ---------- */
+  $$('[data-copia]').forEach(function (el) {
+    el.title = 'Tocca per copiare';
+    el.addEventListener('click', function () {
+      var t = el.textContent.trim();
+      if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(t).then(function () { toast('Copiato'); }); }
+      else { var r = document.createRange(); r.selectNodeContents(el); var sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('Selezionato: ora copia'); }
+    });
+  });
 
   /* ---------- Tema chiaro / scuro / automatico ---------- */
   var radice = document.documentElement;
