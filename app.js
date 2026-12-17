@@ -1,4 +1,4 @@
-/* Gestione carte — piccoli comportamenti dell'interfaccia, senza librerie. */
+/* Pakkizo — piccoli comportamenti dell'interfaccia, senza librerie. */
 (function () {
   'use strict';
   var demo = document.body.dataset.demo === '1';
@@ -372,6 +372,32 @@
     var aggN = function () { var v = (regole.filter(function (r) { return r.checked; })[0] || {}).value; if (campoN) campoN.hidden = !(v === 'massimo' || v === 'tieni'); };
     regole.forEach(function (r) { r.addEventListener('change', aggN); });
     aggN();
+  }
+
+  /* ---------- Vendite: filtro per canale ---------- */
+  var chipsCanale = $('[data-chips-canale]');
+  if (chipsCanale) {
+    chipsCanale.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-canale]');
+      if (!b) return;
+      $$('[data-canale]', chipsCanale).forEach(function (c) { c.classList.toggle('on', c === b); });
+      var c = b.getAttribute('data-canale');
+      $$('tr[data-canale]').forEach(function (r) { r.hidden = !!c && r.getAttribute('data-canale') !== c; });
+    });
+  }
+
+  /* ---------- Spedizioni: mostra una sola colonna ---------- */
+  var chipsCol = $('[data-chips-colonne]');
+  if (chipsCol) {
+    chipsCol.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-col]');
+      if (!b) return;
+      $$('[data-col]', chipsCol).forEach(function (c) { c.classList.toggle('on', c === b); });
+      var c = b.getAttribute('data-col');
+      $$('.kanban > [data-col]').forEach(function (col) { col.hidden = !!c && col.getAttribute('data-col') !== c; });
+      var k = $('.kanban');
+      if (k) k.classList.toggle('una', !!c);
+    });
   }
 
   /* ---------- Modulo prodotto: campi in base al tipo ---------- */
