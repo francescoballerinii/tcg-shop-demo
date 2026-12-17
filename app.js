@@ -206,22 +206,25 @@
   if (mv) {
     var hid = $('input[name=prodotto]', mv), prezzo = $('input[name=prezzo_unitario]', mv), qta = $('input[name=quantita]', mv), canale = $('select[name=canale]', mv);
     var stima = $('[data-stima]', mv);
-    var comm = numero(mv.dataset.commissione) || 0, commLive = numero(mv.dataset.commissioneLive) || comm;
-    var manuali = $('[data-commissioni-manuali]', mv);
+    var perc = JSON.parse(($('#dati-percentuali') || {}).textContent || '{}');
+    var manuali = $('[data-commissioni-manuali]', mv), campoComm = $('input[name=commissioni]', mv);
     var aggiornaStima = function () {
       var suTikTok = canale.value === 'tiktok' || canale.value === 'tiktok_live';
       if (manuali) manuali.hidden = suTikTok;
-      var p = numero(prezzo.value), q = parseInt(qta.value || '1', 10);
+      var p = numero(prezzo.value), q = parseInt(qta.value || '1', 10), pc = numero(perc[canale.value]) || 0;
+      var nomePc = String(pc).replace('.', ',') + '%';
+      if (campoComm) campoComm.placeholder = pc ? 'Automatiche (' + nomePc + ')' : 'Nessuna';
       if (!stima) return;
       if (isNaN(p) || !q) { stima.textContent = suTikTok ? 'Le commissioni TikTok le calcolo io.' : ''; return; }
-      var lordo = p * q, perc = canale.value === 'tiktok_live' ? commLive : comm, c = suTikTok ? lordo * perc / 100 : 0;
-      stima.innerHTML = 'Incasso ' + euro(lordo) + (c ? ' · commissioni TikTok circa ' + euro(c) + ' (' + String(perc).replace('.', ',') + '%)' : '');
+      var lordo = p * q, scritte = campoComm && !suTikTok ? numero(campoComm.value) : NaN;
+      var c = !isNaN(scritte) ? scritte : lordo * pc / 100;
+      stima.innerHTML = 'Incasso ' + euro(lordo) + (c ? ' · commissioni ' + (suTikTok ? 'TikTok ' : '') + (isNaN(scritte) ? 'circa ' + euro(c) + ' (' + nomePc + ')' : euro(c)) : '');
     };
     new Picker($('[data-picker]', mv), {
       valore: hid.value,
       onScelta: function (p) { hid.value = p ? p.id : ''; if (p && p.prezzo && !prezzo.value) prezzo.value = String(p.prezzo).replace('.', ','); aggiornaStima(); if (p) prezzo.focus(); }
     });
-    [prezzo, qta, canale].forEach(function (x) { x.addEventListener('input', aggiornaStima); x.addEventListener('change', aggiornaStima); });
+    [prezzo, qta, canale, campoComm].forEach(function (x) { if (x) { x.addEventListener('input', aggiornaStima); x.addEventListener('change', aggiornaStima); } });
     aggiornaStima();
   }
 
