@@ -137,6 +137,37 @@
     applica();
   }
 
+  /* ---------- Impostazioni: una sezione alla volta, quella aperta si illumina ---------- */
+  var impo = $('.impo');
+  if (impo) {
+    var voci = $$('.impo-menu a', impo);
+    var sezioni = $$('section.blocco[id]', impo);
+    var apri = function (id, scorri) {
+      if (!sezioni.some(function (x) { return x.id === id; })) id = sezioni[0].id;
+      sezioni.forEach(function (x) { x.hidden = x.id !== id; });
+      voci.forEach(function (v) {
+        var on = v.getAttribute('href') === '#' + id;
+        v.classList.toggle('on', on);
+        if (on) { v.setAttribute('aria-current', 'page'); if (v.scrollIntoView && v.parentNode.scrollWidth > v.parentNode.clientWidth) v.parentNode.scrollLeft = v.offsetLeft - 16; }
+        else v.removeAttribute('aria-current');
+      });
+      if (scorri) window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    voci.forEach(function (v) {
+      v.addEventListener('click', function (e) {
+        e.preventDefault();
+        var id = v.getAttribute('href').slice(1);
+        history.replaceState(null, '', '#' + id);
+        apri(id, true);
+      });
+    });
+    var conErrore = $('.ha-errore', impo);
+    var iniziale = conErrore ? conErrore.closest('section.blocco[id]').id : location.hash.slice(1);
+    apri(iniziale, false);
+    if (location.hash) { window.scrollTo(0, 0); window.addEventListener('load', function () { setTimeout(function () { window.scrollTo(0, 0); }, 0); }); }
+    window.addEventListener('hashchange', function () { apri(location.hash.slice(1), true); });
+  }
+
   /* ---------- Schede (tab) generiche ---------- */
   $$('[data-tabs]').forEach(function (gruppo) {
     var cont = document.getElementById(gruppo.dataset.tabs);
@@ -439,7 +470,7 @@
   function coloreBarra() {
     var t = radice.dataset.tema;
     var scuro = t ? t === 'scuro' : (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-    $$('meta[name=theme-color]').forEach(function (m) { m.removeAttribute('media'); m.content = scuro ? '#0f1117' : '#4f46e5'; });
+    $$('meta[name=theme-color]').forEach(function (m) { m.removeAttribute('media'); m.content = scuro ? '#0e0d12' : '#f3f2ee'; });
   }
   $$('[data-tema-scegli]').forEach(function (b) {
     b.addEventListener('click', function () {
