@@ -710,7 +710,7 @@
   function coloreBarra() {
     var t = radice.dataset.tema;
     var scuro = t ? t === 'scuro' : (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-    $$('meta[name=theme-color]').forEach(function (m) { m.removeAttribute('media'); m.content = scuro ? '#171715' : '#F2EFE8'; });
+    $$('meta[name=theme-color]').forEach(function (m) { m.removeAttribute('media'); m.content = scuro ? '#10100F' : '#F7F4EA'; });
   }
   $$('[data-tema-scegli]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -730,15 +730,19 @@
   if (lc) {
     var c = function (n) { return $('[data-c="' + n + '"]', lc); };
     var commL = numero(lc.dataset.comm) || 0, fissoL = numero(lc.dataset.fisso) || 0, attivo = null;
+    function importoLive(testo) {
+      return /^(?:[0-9]{1,6}(?:[,.][0-9]{1,2})?|[0-9]{1,3}\.[0-9]{3}(?:,[0-9]{1,2})?)$/.test(testo.trim()) ? numero(testo) : NaN;
+    }
     var calcolaL = function () {
       if (!attivo) return;
-      var base = numero(c('prezzo').value), q = parseInt(c('q').value || '0', 10), sc = c('sconto').value.trim(), fin = base, err = '';
+      var base = importoLive(c('prezzo').value), q = /^[0-9]{1,9}$/.test(c('q').value.trim()) ? Number(c('q').value) : NaN, sc = c('sconto').value.trim(), fin = base, err = '';
       if (sc) {
-        if (/%$/.test(sc)) { var pc = numero(sc.slice(0, -1)); fin = !isNaN(pc) && pc >= 0 && pc < 100 ? Math.round(base * (100 - pc)) / 100 : NaN; }
-        else { var e = numero(sc); fin = !isNaN(e) && e >= 0 && e < base ? Math.round((base - e) * 100) / 100 : NaN; }
+        if (/%$/.test(sc)) { var pc = importoLive(sc.slice(0, -1)); fin = !isNaN(pc) && pc >= 0 && pc < 100 ? Math.round(base * (100 - pc)) / 100 : NaN; }
+        else { var e = importoLive(sc); fin = !isNaN(e) && e >= 0 && e < base ? Math.round((base - e) * 100) / 100 : NaN; }
       }
       var d = attivo.dataset, disp = parseInt(d.disp, 10), min = numero(d.minimo), costo = numero(d.costo);
       if (isNaN(base) || base <= 0) err = 'Prezzo non valido.';
+      else if (fin <= 0) err = 'Il prezzo finale deve essere almeno 0,01 €.';
       else if (isNaN(fin)) err = 'Sconto non valido: usa 10% oppure 2,50.';
       else if (!(q >= 1)) err = 'Quantità non valida.';
       else if (q > disp) err = 'Solo ' + disp + ' disponibil' + (disp === 1 ? 'e' : 'i') + '.';
@@ -747,7 +751,7 @@
       if (sotto && !c('motivo').value.trim()) err = 'Sotto il minimo di ' + euro(min) + ': scrivi il motivo o riduci lo sconto.';
       c('totale').textContent = isNaN(fin) || !(q >= 1) ? '—' : euro(fin * q);
       var netto = fin * (1 - commL / 100) - fissoL;
-      c('margine').textContent = !isNaN(fin) && !isNaN(costo) && fin > 0 ? euro((netto - costo) * q) + ' · ' + String(((netto - costo) / fin * 100).toFixed(1)).replace('.', ',') + '%' : '—';
+      c('margine').textContent = q >= 1 && !isNaN(fin) && !isNaN(costo) && fin > 0 ? euro((netto - costo) * q) + ' · ' + String(((netto - costo) / fin * 100).toFixed(1)).replace('.', ',') + '%' : '—';
       c('errore').hidden = !err; c('errore').textContent = err;
       c('vendi').disabled = !!err;
       c('vendi').textContent = err ? 'Vendi' : 'Vendi a ' + euro(fin * q);
