@@ -170,6 +170,7 @@
         b.parentNode.setAttribute('aria-sort', mia ? (giu ? 'descending' : 'ascending') : 'none');
       });
     };
+    var statoFiltri = $('[data-filtri-attivi]');
     var applica = function () {
       var parole = normalizza(testo ? testo.value : '').split(/\s+/).filter(Boolean);
       var g = selGioco ? selGioco.value : '', l = selLingua ? selLingua.value : '';
@@ -187,6 +188,12 @@
       if (vuoto) vuoto.hidden = n > 0;
       var sporco = filtro !== 'attivi' || g || l || (testo && testo.value) || ord;
       if (azzera) azzera.hidden = !sporco;
+      if (statoFiltri) {
+        var scelto = chips.find(function (b) { return b.dataset.filtro === filtro; });
+        var etichette = [scelto && scelto.firstChild.textContent.trim(),
+          g && selGioco.selectedOptions[0].textContent, l && selLingua.selectedOptions[0].textContent];
+        statoFiltri.textContent = ' · ' + etichette.filter(Boolean).join(' · ');
+      }
       chips.forEach(function (c) {
         var on = c.dataset.filtro === filtro;
         c.classList.toggle('on', on);
@@ -522,6 +529,12 @@
   }
 
   /* ---------- Modulo prodotto: campi in base al tipo ---------- */
+  function mostraFonti() {
+    var fonti = $('details#fonti');
+    if (fonti && location.hash === '#fonti') fonti.open = true;
+  }
+  mostraFonti();
+  window.addEventListener('hashchange', mostraFonti);
   var modProd = $('[data-modulo-prodotto]');
   if (modProd) {
     var segnaposto = { singola: 'Es. Pikachu, Charizard ex', sigillato: 'Es. Booster box 151, Booster bundle Prismatic', lotto: 'Es. Lotto 50 carte Pokémon giapponesi' };
